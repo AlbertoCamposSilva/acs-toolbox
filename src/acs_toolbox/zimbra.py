@@ -52,7 +52,8 @@ import sys
 import urllib.parse
 import uuid
 import xml.etree.ElementTree as ET
-from collections.abc import Sequence
+import mimetypes
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import EmailMessage
@@ -1218,9 +1219,12 @@ class Zimbra:
         cco: str | Sequence[str] | None = None,
         html: bool = False,
         salvar_itens_enviados: bool = True,
+        anexos: Sequence[str | Path] | None = None,
+        imagens_inline: Mapping[str, str | Path | bytes] | None = None,
     ) -> bool:
         """
         Envia um e-mail através do comando ``Cmd=SendMail`` do Exchange ActiveSync.
+        Suporta texto puro, HTML, anexos regulares e imagens inline (referenciadas por ``cid:``).
         Retorna ``True`` se o servidor aceitar o envio (HTTP 200 sem erro WBXML).
         """
         if self.somente_leitura:
@@ -1240,7 +1244,60 @@ class Zimbra:
         msg["Subject"] = assunto
         msg["Date"] = formatdate(localtime=True)
         msg["Message-ID"] = make_msgid(domain="cnpq.br")
-        msg.set_content(corpo, subtype="html" if html else "plain", charset="utf-8")
+
+        if html:
+            # Fallback em texto puro simples
+            msg.set_content(
+                "Esta é uma mensagem em formato HTML. Caso seu cliente não exiba imagens ou formatação, "
+                "consulte o corpo HTML correspondente.",
+                charset="utf-8",
+            )
+            msg.add_alternative(corpo, subtype="html", charset="utf-8")
+            html_part = msg.get_payload()[-1]
+
+            if imagens_inline:
+                for cid_raw, img_origem in imagens_inline.items():
+                    cid_formatado = f"<{cid_raw.strip('<>')}>"
+                    if isinstance(img_origem, (str, Path)):
+                        img_path = Path(img_origem)
+                        mime_type, _ = mimetypes.guess_type(str(img_path))
+                        if not mime_type:
+                            mime_type = "image/jpeg"
+                        maintype, subtype = mime_type.split("/", 1)
+                        img_data = img_path.read_bytes()
+                    elif isinstance(img_origem, bytes):
+                        maintype, subtype = "image", "jpeg"
+                        img_data = img_origem
+                    else:
+                        raise TypeError(
+                            f"Origem da imagem inline inválida para cid '{cid_raw}': {type(img_origem)}"
+                        )
+
+                    html_part.add_related(
+                        img_data,
+                        maintype=maintype,
+                        subtype=subtype,
+                        cid=cid_formatado,
+                    )
+        else:
+            msg.set_content(corpo, charset="utf-8")
+
+        if anexos:
+            for anexo_origem in anexos:
+                caminho = Path(anexo_origem)
+                if not caminho.is_file():
+                    raise FileNotFoundError(f"Arquivo anexo não encontrado: {caminho}")
+                dados = caminho.read_bytes()
+                mime_type, _ = mimetypes.guess_type(str(caminho))
+                if not mime_type:
+                    mime_type = "application/octet-stream"
+                maintype, subtype = mime_type.split("/", 1)
+                msg.add_attachment(
+                    dados,
+                    maintype=maintype,
+                    subtype=subtype,
+                    filename=caminho.name,
+                )
 
         mime_bytes = msg.as_bytes()
         wbxml = build_sendmail_wbxml(
