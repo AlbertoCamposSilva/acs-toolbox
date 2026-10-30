@@ -20,6 +20,7 @@ except PackageNotFoundError:  # pragma: no cover - executando sem instalação
 __all__ = [
     "database",
     "download",
+    "gdrive",
     "notificacoes",
     "nuvem",
     "progress",
