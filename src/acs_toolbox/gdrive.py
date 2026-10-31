@@ -48,16 +48,19 @@ def localizar_raiz_drive(subpasta: str = "") -> pathlib.Path:
     - Varredura determinística nas unidades comuns (G: no notebook, J: no PC do CNPq, etc.).
     - Criação automática da subpasta se solicitada.
     """
-    candidatos: list[pathlib.Path] = []
-
     env_root = os.environ.get("GDRIVE_ROOT")
-    if env_root:
-        candidatos.append(pathlib.Path(env_root))
+    if env_root and pathlib.Path(env_root).is_dir():
+        raiz = pathlib.Path(env_root)
+        if subpasta:
+            destino = raiz / subpasta
+            destino.mkdir(parents=True, exist_ok=True)
+            return destino
+        return raiz
 
+    candidatos: list[pathlib.Path] = []
     for letra in LETRAS_CANDIDATAS:
         candidatos.append(pathlib.Path(f"{letra}:\\Meu Drive"))
         candidatos.append(pathlib.Path(f"{letra}:\\My Drive"))
-
     for raiz in candidatos:
         try:
             if raiz.is_dir():
