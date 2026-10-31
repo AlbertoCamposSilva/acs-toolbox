@@ -28,7 +28,7 @@ SUBPASTA_BACKUP_BD = "CNPq/Backup BD"
 SUBPASTA_CENSOS_DGP = "CNPq/Todos_Censos_DGP"
 
 # Letras prováveis de montagem do Google Drive para Desktop no Windows
-LETRAS_CANDIDATAS = ("G", "J", "H", "D", "E", "F", "C")
+LETRAS_CANDIDATAS = ("J", "G", "H", "D", "E", "F", "C")
 
 
 class GDriveErro(Exception):
@@ -58,6 +58,20 @@ def localizar_raiz_drive(subpasta: str = "") -> pathlib.Path:
         candidatos.append(pathlib.Path(f"{letra}:\\Meu Drive"))
         candidatos.append(pathlib.Path(f"{letra}:\\My Drive"))
 
+    for raiz in candidatos:
+        try:
+            if raiz.is_dir():
+                destino = raiz / subpasta if subpasta else raiz
+                # Se uma subpasta especifica foi solicitada (ex: CNPq/Backup BD), prefere onde ela ja existe
+                if subpasta:
+                    if destino.exists():
+                        return destino
+                else:
+                    return destino
+        except OSError:
+            continue
+
+    # Fallback apenas se nao achou onde ja existe: tenta criar na primeira raiz disponivel
     for raiz in candidatos:
         try:
             if raiz.is_dir():
