@@ -3,7 +3,8 @@ Módulo de integração com o Google Drive para Desktop e Google Drive API v3.
 --------------------------------------------------------------------------
 Fornece localização automática de unidades de disco (ex: G:\\Meu Drive no notebook,
 J:\\Meu Drive no PC do CNPq), caminhos canônicos para os projetos, cópia segura de arquivos
-e geração autônoma de links públicos de compartilhamento via Google Drive API (Service Account).
+geração autônoma de links públicos de compartilhamento e listagem de pastas no servidor (para conferir
+o que o Drive para Desktop já enviou) via Google Drive API (Service Account).
 """
 from __future__ import annotations
 
@@ -16,6 +17,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Callable
 
 logger = logging.getLogger("acs_toolbox.gdrive")
@@ -37,6 +40,25 @@ class GDriveErro(Exception):
 
 class GDriveRaizNaoEncontrada(GDriveErro, FileNotFoundError):
     """Google Drive ('Meu Drive') não encontrado em nenhuma unidade."""
+
+
+class GDriveNaoEncontrado(GDriveErro, FileNotFoundError):
+    """Arquivo ou pasta inexistente no servidor do Google Drive (ou invisível à Service Account)."""
+
+
+MIME_PASTA = "application/vnd.google-apps.folder"
+
+
+@dataclass
+class ItemDrive:
+    """Arquivo ou pasta listado pela Google Drive API."""
+
+    nome: str
+    e_pasta: bool
+    tamanho: int
+    modificado: datetime | None
+    md5: str | None
+    id: str
 
 
 def localizar_raiz_drive(subpasta: str = "") -> pathlib.Path:
@@ -242,7 +264,7 @@ class GDriveAPI:
 
         params = urllib.parse.urlencode({
             "q": query,
-            "fields": "files(id, name, mimeType, webViewLink, webContentLink, size)",
+            "fields": "files(id, name, mimeType, webViewLink, webContentLink, size, md5Checksum)",
             "pageSize": "5",
             "supportsAllDrives": "true",
             "includeItemsFromAllDrives": "true",
@@ -296,6 +318,67 @@ class GDriveAPI:
                 time.sleep(espera_seg)
 
         return None
+
+    def _listar(self, query: str, campos: str) -> list[dict[str, Any]]:
+        """Todas as páginas de ``files.list`` para ``query``."""
+        itens: list[dict[str, Any]] = []
+        pagina: str | None = None
+        while True:
+            params = {
+                "q": query,
+                "fields": f"nextPageToken, files({campos})",
+                "pageSize": "1000",
+                "supportsAllDrives": "true",
+                "includeItemsFromAllDrives": "true",
+            }
+            if pagina:
+                params["pageToken"] = pagina
+            res = self._requisicao(f"https://www.googleapis.com/drive/v3/files?{urllib.parse.urlencode(params)}")
+            itens += res.get("files", [])
+            pagina = res.get("nextPageToken")
+            if not pagina:
+                return itens
+
+    def localizar_pasta(self, caminho: str) -> str | None:
+        """ID da pasta em ``caminho`` ("Backup BD/base/20261030_111708"), ou None se não existir.
+
+        A Service Account não enxerga o "Meu Drive" do usuário: o primeiro componente é uma pasta
+        compartilhada com ela (buscada pelo nome); os demais são descidos pelo pai.
+        """
+        partes = [p for p in caminho.replace("\\", "/").split("/") if p]
+        if not partes:
+            raise GDriveErro("Caminho vazio.")
+        pasta_id: str | None = None
+        for parte in partes:
+            termo = parte.replace("\\", "\\\\").replace("'", "\\'")
+            query = f"name = '{termo}' and mimeType = '{MIME_PASTA}' and trashed = false"
+            if pasta_id:
+                query += f" and '{pasta_id}' in parents"
+            achadas = self._listar(query, "id, name")
+            if not achadas:
+                return None
+            if len(achadas) > 1 and pasta_id is None:
+                raise GDriveErro(f"Há {len(achadas)} pastas '{parte}' visíveis à Service Account; compartilhe só uma.")
+            pasta_id = achadas[0]["id"]
+        return pasta_id
+
+    def listar_pasta(self, caminho: str) -> list[ItemDrive]:
+        """Conteúdo (não recursivo) da pasta em ``caminho``; levanta ``GDriveNaoEncontrado`` se ela não existir."""
+        pasta_id = self.localizar_pasta(caminho)
+        if pasta_id is None:
+            raise GDriveNaoEncontrado(f"Pasta não encontrada no Google Drive (ou não compartilhada com a Service Account): {caminho}")
+        itens = self._listar(f"'{pasta_id}' in parents and trashed = false", "id, name, mimeType, size, modifiedTime, md5Checksum")
+        return [
+            ItemDrive(
+                nome=i["name"],
+                e_pasta=i.get("mimeType") == MIME_PASTA,
+                tamanho=int(i.get("size") or 0),
+                modificado=datetime.fromisoformat(i["modifiedTime"].replace("Z", "+00:00")) if i.get("modifiedTime") else None,
+                md5=i.get("md5Checksum"),
+                id=i["id"],
+            )
+            for i in itens
+        ]
 
 
 def obter_id_pasta_apresentacoes(api: GDriveAPI | None = None) -> str | None:

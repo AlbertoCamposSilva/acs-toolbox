@@ -22,7 +22,6 @@ __all__ = [
     "download",
     "gdrive",
     "notificacoes",
-    "nuvem",
     "progress",
     "segredos",
     "webdriver",

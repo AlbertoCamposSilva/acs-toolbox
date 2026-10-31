@@ -1,5 +1,12 @@
 # Changelog
 
+## Não lançado
+
+- `nuvem` (cliente WebDAV do Nextcloud do CNPq, `NuvemCNPq`) **removido**: o Nextcloud foi abandonado em 30/10/2026
+  e nenhum projeto em `E:\Projetos` o importa mais.
+- `gdrive`: `GDriveAPI.localizar_pasta` e `GDriveAPI.listar_pasta` (com `ItemDrive`: nome, tamanho, data, MD5)
+  para conferir pelo servidor o que o Drive para Desktop já enviou; `GDriveNaoEncontrado`.
+
 ## 0.3.0
 
 - `Zimbra`: Suporte completo ao provisionamento ActiveSync (`[MS-ASPROV]`, Code Page 14) com `device_id`
