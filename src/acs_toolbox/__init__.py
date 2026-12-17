@@ -21,6 +21,7 @@ __all__ = [
     "database",
     "download",
     "gdrive",
+    "llm",
     "notificacoes",
     "progress",
     "segredos",

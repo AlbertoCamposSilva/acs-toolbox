@@ -34,7 +34,15 @@ if (-not (Test-Path $uvExe)) {
 } else { Log "uv: ja esta em $uvExe" }
 
 # 2) variaveis de usuario e PATH ------------------------------------------------------------------------
-$vars = @{ UV_CACHE_DIR = (Join-Path $Raiz 'cache'); UV_PYTHON_INSTALL_DIR = (Join-Path $Raiz 'python') }
+$vars = @{
+    UV_CACHE_DIR = (Join-Path $Raiz 'cache')
+    UV_PYTHON_INSTALL_DIR = (Join-Path $Raiz 'python')
+    LLM_MODELO_BARATO = 'gemini-3.5-flash-lite'
+    LLM_MODELO_BASICO = 'gemini-4-hydrogen'
+    LLM_MODELO_INTERMEDIARIO = 'gemini-4-neon'
+    LLM_MODELO_MELHOR = 'gemini-4-carbon'
+    LLM_MODELO_EMBEDDING = 'BAAI/bge-m3'
+}
 foreach ($k in $vars.Keys) {
     $atual = [Environment]::GetEnvironmentVariable($k, 'User')
     if ($atual -ne $vars[$k]) { Log "variavel $k : '$atual' -> '$($vars[$k])'"; if (-not $SoVerificar) { [Environment]::SetEnvironmentVariable($k, $vars[$k], 'User') } } else { Log "variavel $k : ok" }

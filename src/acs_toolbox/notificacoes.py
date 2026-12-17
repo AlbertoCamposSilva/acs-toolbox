@@ -26,7 +26,7 @@ def enviar_notificacao_teams(
     """
     Envia uma notificação privada 1:1 no Microsoft Teams via Webhook do Power Automate.
 
-    As URLs dos fluxos são lidas automaticamente do cofre de segredos (E:\\Python\\.env)
+    As URLs dos fluxos são lidas automaticamente do cofre de segredos acs-toolbox-secrets
     a partir das chaves:
     - POWER_AUTOMATE_TEAMS_URL
     - POWER_AUTOMATE_APRESENTACOES_URL
