@@ -106,3 +106,37 @@ def test_nome_antigo_nao_existe():
 
     with pytest.raises(ModuleNotFoundError):
         importlib.import_module("acs_toolbox.secrets")
+
+
+class _CredFalsa:
+    valid = True
+    token = "tok-adc"
+
+
+def test_token_le_arquivo_adc_sem_chamar_default(monkeypatch, tmp_path):
+    """Com arquivo ADC, o token vem dele: google.auth.default() (que chama o gcloud) não é usado."""
+    import google.auth
+
+    adc = tmp_path / "application_default_credentials.json"
+    adc.write_text("{}", encoding="utf-8")
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+    monkeypatch.setenv("CLOUDSDK_CONFIG", str(tmp_path))
+    lidos = []
+    monkeypatch.setattr(google.auth, "load_credentials_from_file", lambda c, scopes=None: (lidos.append(c) or _CredFalsa(), None))
+
+    def proibido(*a, **k):
+        raise AssertionError("google.auth.default não deveria ser chamado")
+
+    monkeypatch.setattr(google.auth, "default", proibido)
+    assert segredos._obter_gcp_access_token() == "tok-adc"
+    assert lidos == [str(adc)]
+
+
+def test_token_sem_arquivo_adc_usa_default(monkeypatch, tmp_path):
+    import google.auth
+
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+    monkeypatch.setenv("CLOUDSDK_CONFIG", str(tmp_path))  # pasta sem arquivo ADC
+    monkeypatch.setattr(google.auth, "default", lambda scopes=None: (_CredFalsa(), None))
+    assert segredos._caminho_adc() is None
+    assert segredos._obter_gcp_access_token() == "tok-adc"

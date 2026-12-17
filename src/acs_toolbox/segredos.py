@@ -50,18 +50,44 @@ class SecretNotFound(KeyError):
         return str(self.args[0])
 
 
+_ESCOPO_GCP = ['https://www.googleapis.com/auth/cloud-platform']
+
+
+def _caminho_adc() -> str | None:
+    """Arquivo de credenciais de aplicação (ADC) já existente: o indicado em ``GOOGLE_APPLICATION_CREDENTIALS`` ou o
+    gravado por ``gcloud auth application-default login`` (``CLOUDSDK_CONFIG``, ``%APPDATA%\\gcloud`` ou
+    ``~/.config/gcloud``). ``None`` se não houver arquivo."""
+    explicito = os.environ.get('GOOGLE_APPLICATION_CREDENTIALS')
+    if explicito:
+        return explicito if os.path.isfile(explicito) else None
+    pasta = os.environ.get('CLOUDSDK_CONFIG')
+    if not pasta:
+        if os.name == 'nt':
+            pasta = os.path.join(os.environ.get('APPDATA', ''), 'gcloud')
+        else:
+            pasta = os.path.join(os.path.expanduser('~'), '.config', 'gcloud')
+    caminho = os.path.join(pasta, 'application_default_credentials.json')
+    return caminho if os.path.isfile(caminho) else None
+
+
 def _obter_gcp_access_token() -> str:
     """
     Obtém token de acesso OAuth2 para a API do Google Cloud.
-    Tenta primeiro via google.auth (ADC) em Python puro;
-    se indisponível ou sem token, usa 'gcloud auth print-access-token'.
+
+    1. Lê o arquivo ADC já existente (identidade do usuário, não segredos) em Python puro. Não usa
+       ``google.auth.default()``: com credencial de usuário ele chama ``gcloud config get project`` só para descobrir
+       o projeto padrão, que aqui não serve (o projeto vai explícito na URL), e essa chamada pode travar no Windows.
+    2. Sem arquivo ADC: ``google.auth.default()`` (conta de serviço, metadados do GCE etc.).
+    3. Último recurso: ``gcloud auth print-access-token``, com tempo-limite.
     """
     try:
         import google.auth
         import google.auth.transport.requests
-        credentials, _ = google.auth.default(
-            scopes=['https://www.googleapis.com/auth/cloud-platform']
-        )
+        caminho = _caminho_adc()
+        if caminho:
+            credentials, _ = google.auth.load_credentials_from_file(caminho, scopes=_ESCOPO_GCP)
+        else:
+            credentials, _ = google.auth.default(scopes=_ESCOPO_GCP)
         if not credentials.valid:
             request = google.auth.transport.requests.Request()
             credentials.refresh(request)
@@ -70,13 +96,13 @@ def _obter_gcp_access_token() -> str:
     except Exception:
         pass
 
-    # Fallback gcloud CLI
+    # Último recurso: gcloud CLI (instalado no PATH oficial), sem shell e sem entrada padrão
     import subprocess
     try:
         token = subprocess.check_output(
-            'gcloud auth print-access-token',
-            shell=True,
+            ['gcloud.cmd' if os.name == 'nt' else 'gcloud', 'auth', 'print-access-token'],
             text=True,
+            stdin=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=10,
         ).strip()
